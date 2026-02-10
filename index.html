@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Vector Velocity</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #050510; font-family: 'Courier New', Courier, monospace; }
+        canvas { display: block; touch-action: none; }
+        #ui { position: absolute; top: 20px; left: 20px; color: #00ffff; pointer-events: none; text-shadow: 0 0 10px #00ffff; }
+    </style>
+</head>
+<body>
+    <div id="ui">LEVEL <span id="lvl">1</span> | SPEED <span id="spd">5</span></div>
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const lvlDisplay = document.getElementById('lvl');
+        const spdDisplay = document.getElementById('spd');
+
+        // Game Constants
+        let width, height;
+        let player, obstacles, particles, trail;
+        let gravity = 0.35, thrust = -0.75;
+        let gameSpeed = 6, level = 1, score = 0;
+        let screenShake = 0;
+
+        function init() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            player = { x: width * 0.15, y: height / 2, w: 25, h: 20, v: 0, color: '#00ffff' };
+            obstacles = [];
+            particles = [];
+            trail = [];
+            score = 0;
+            // Spawn initial obstacles
+            for(let i=0; i<4; i++) spawnObstacle(width + (i * 400));
+        }
+
+        function spawnObstacle(x) {
+            const gap = Math.max(140, 220 - (level * 10));
+            const minH = 50;
+            const topH = Math.random() * (height - gap - (minH * 2)) + minH;
+            obstacles.push({ x, topH, gap, w: 50, passed: false });
+        }
+
+        function createExplosion(x, y, color) {
+            for(let i=0; i<15; i++) {
+                particles.push({
+                    x, y, 
+                    vx: (Math.random() - 0.5) * 10, 
+                    vy: (Math.random() - 0.5) * 10, 
+                    life: 1.0, 
+                    color: color
+                });
+            }
+        }
+
+        function update() {
+            // Apply Physics
+            player.v += gravity;
+            player.y += player.v;
+
+            // Screen Shake Decay
+            if (screenShake > 0) screenShake *= 0.9;
+
+            // Trail Logic
+            trail.push({ x: player.x, y: player.y + player.h/2 });
+            if (trail.length > 20) trail.shift();
+
+            // Obstacle Logic
+            obstacles.forEach((obs, i) => {
+                obs.x -= gameSpeed;
+
+                // Collision
+                if (player.x < obs.x + obs.w && player.x + player.w > obs.x &&
+                    (player.y < obs.topH || player.y + player.h > obs.topH + obs.gap)) {
+                    createExplosion(player.x, player.y, '#ff0064');
+                    screenShake = 15;
+                    setTimeout(init, 500); // Reset after half a second
+                }
+
+                // Level Up Logic
+                if (!obs.passed && obs.x < player.x) {
+                    obs.passed = true;
+                    score++;
+                    if (score % 5 === 0) {
+                        level++;
+                        gameSpeed += 0.8;
+                        lvlDisplay.innerText = level;
+                        spdDisplay.innerText = gameSpeed.toFixed(1);
+                        screenShake = 10; // Flash shake on level up
+                    }
+                }
+            });
+
+            // Clean up off-screen obstacles
+            if (obstacles[0] && obstacles[0].x < -100) {
+                obstacles.shift();
+                spawnObstacle(obstacles[obstacles.length-1].x + 400);
+            }
+
+            // Boundary Check
+            if (player.y < 0 || player.y + player.h > height) init();
+
+            // Update Particles
+            particles.forEach((p, i) => {
+                p.x += p.vx; p.y += p.vy; p.life -= 0.02;
+                if(p.life <= 0) particles.splice(i, 1);
+            });
+        }
+
+        function draw() {
+            ctx.save();
+            // Apply Screen Shake
+            if (screenShake > 1) {
+                ctx.translate((Math.random()-0.5)*screenShake, (Math.random()-0.5)*screenShake);
+            }
+
+            ctx.fillStyle = '#050510';
+            ctx.fillRect(0, 0, width, height);
+
+            // Draw Neon Trail
+            ctx.beginPath();
+            ctx.strokeStyle = 'rgba(0, 255, 255, 0.3)';
+            ctx.lineWidth = 3;
+            trail.forEach((p, i) => {
+                ctx.lineTo(p.x - (trail.length - i) * 2, p.y);
+            });
+            ctx.stroke();
+
+            // Draw Player
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = '#00ffff';
+            ctx.fillStyle = '#00ffff';
+            ctx.fillRect(player.x, player.y, player.w, player.h);
+
+            // Draw Obstacles
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = '#ff0064';
+            ctx.fillStyle = '#ff0064';
+            obstacles.forEach(obs => {
+                ctx.fillRect(obs.x, 0, obs.w, obs.topH);
+                ctx.fillRect(obs.x, obs.topH + obs.gap, obs.w, height);
+            });
+
+            // Draw Particles
+            ctx.shadowBlur = 0;
+            particles.forEach(p => {
+                ctx.fillStyle = `rgba(255, 0, 100, ${p.life})`;
+                ctx.fillRect(p.x, p.y, 4, 4);
+            });
+
+            ctx.restore();
+            requestAnimationFrame(() => { update(); draw(); });
+        }
+
+        // Input Handling
+        const handleInput = () => player.v = thrust * 12;
+        window.addEventListener('keydown', (e) => { if(e.code === 'Space') handleInput(); });
+        window.addEventListener('touchstart', (e) => { e.preventDefault(); handleInput(); });
+
+        window.addEventListener('resize', init);
+        init();
+        draw();
+    </script>
+</body>
+</html>
